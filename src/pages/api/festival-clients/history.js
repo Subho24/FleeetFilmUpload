@@ -1,7 +1,7 @@
 import { createConnectionAsync, connectAsync, disconnectAsync, queryAsync } from '../../../lib/db';
 
 const HISTORY_TABLE_SQL = `
-  CREATE TABLE IF NOT EXISTS festival_client_uploads (
+  CREATE TABLE IF NOT EXISTS festival_film_data_uploads (
     id INT AUTO_INCREMENT PRIMARY KEY,
     festival_id INT UNSIGNED NOT NULL,
     uploader_id INT UNSIGNED NULL,
@@ -72,7 +72,7 @@ export default async function handler(req, res) {
 
     const selectSql = `
       SELECT id, festival_id, uploader_id, uploader_email, file_name, row_count, created_at
-      FROM festival_client_uploads
+      FROM festival_film_data_uploads
       WHERE festival_id = ?
       ORDER BY created_at DESC
       LIMIT ?

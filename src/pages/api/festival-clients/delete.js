@@ -37,24 +37,24 @@ export default async function handler(req, res) {
   try {
     await connectAsync(db);
 
-    const deleteSql = `DELETE FROM festival_clients WHERE id = ? AND festival_id = ?`;
+    const deleteSql = `DELETE FROM festival_films WHERE id = ? AND festival_id = ?`;
     const result = await queryAsync(db, deleteSql, [numericId, numericFestivalId]);
 
     await disconnectAsync(db);
 
     if (!result.affectedRows) {
-      return res.status(404).json({ success: false, error: 'Festival client not found.' });
+      return res.status(404).json({ success: false, error: 'Festival film not found.' });
     }
 
     return res.status(200).json({ success: true, deleted: true });
   } catch (error) {
-    console.error('Failed to delete festival client:', error);
+    console.error('Failed to delete festival film:', error);
     try {
       await disconnectAsync(db);
     } catch {}
     return res.status(500).json({
       success: false,
-      error: 'Failed to delete festival client. Check server logs for details.',
+      error: 'Failed to delete festival film. Check server logs for details.',
     });
   }
 }

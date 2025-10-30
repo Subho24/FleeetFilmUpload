@@ -1,19 +1,33 @@
 import { createConnectionAsync, connectAsync, disconnectAsync, queryAsync } from '../../../lib/db';
 
-function formatDate(value) {
-  if (value instanceof Date) {
-    return value.toISOString().split('T')[0];
-  }
-  return value ?? null;
+const MAX_FILM_ID_LENGTH = 100;
+
+function normalizeString(value) {
+  return typeof value === 'string' ? value.trim() : '';
 }
 
-function normalizeDate(value) {
+function toIsoDateTime(value) {
   if (!value) return null;
   const parsed = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(parsed.getTime())) {
     return null;
   }
-  return parsed.toISOString().split('T')[0];
+  return parsed.toISOString();
+}
+
+function shapeFilm(row) {
+  return {
+    id: row.id,
+    festival_id: row.festival_id,
+    film_id: row.film_id,
+    contact_email: row.contact_email,
+    contact_name: row.contact_name,
+    film_title_display: row.film_title_display,
+    film_title_original: row.film_title_original,
+    festival_section: row.festival_section,
+    created_at: toIsoDateTime(row.created_at),
+    updated_at: toIsoDateTime(row.updated_at),
+  };
 }
 
 export default async function handler(req, res) {
@@ -24,17 +38,27 @@ export default async function handler(req, res) {
 
   const {
     festival_id,
-    email,
-    contact_person,
-    production_name,
-    number_of_films,
-    last_date,
+    film_id,
+    contact_email,
+    contact_name,
+    film_title_display,
+    film_title_original,
+    festival_section,
   } = req.body ?? {};
 
-  if (!festival_id || !email || !contact_person || !production_name || !last_date) {
+  if (
+    !festival_id ||
+    !film_id ||
+    !contact_email ||
+    !contact_name ||
+    !film_title_display ||
+    !film_title_original ||
+    !festival_section
+  ) {
     return res.status(400).json({
       success: false,
-      error: 'Missing required fields: festival_id, email, contact_person, production_name, or last_date.',
+      error:
+        'Missing required fields: festival_id, film_id, contact_email, contact_name, film_title_display, film_title_original, or festival_section.',
     });
   }
 
@@ -43,19 +67,19 @@ export default async function handler(req, res) {
     return res.status(400).json({ success: false, error: 'festival_id must be a positive integer.' });
   }
 
-  const numericFilms =
-    number_of_films === undefined || number_of_films === null ? 0 : Number(number_of_films);
-  if (!Number.isInteger(numericFilms) || numericFilms < 0) {
-    return res
-      .status(400)
-      .json({ success: false, error: 'number_of_films must be a non-negative integer.' });
-  }
+  const filmId = normalizeString(film_id).slice(0, MAX_FILM_ID_LENGTH);
+  const contactEmail = normalizeString(contact_email);
+  const contactName = normalizeString(contact_name);
+  const filmTitleDisplay = normalizeString(film_title_display);
+  const filmTitleOriginal = normalizeString(film_title_original);
+  const festivalSection = normalizeString(festival_section);
 
-  const normalizedLastDate = normalizeDate(last_date);
-  if (!normalizedLastDate) {
-    return res
-      .status(400)
-      .json({ success: false, error: 'last_date must be a valid date value (YYYY-MM-DD).' });
+  if (!filmId || !contactEmail || !contactName || !filmTitleDisplay || !filmTitleOriginal || !festivalSection) {
+    return res.status(400).json({
+      success: false,
+      error:
+        'film_id, contact_email, contact_name, film_title_display, film_title_original, and festival_section must be non-empty strings.',
+    });
   }
 
   const db = await createConnectionAsync();
@@ -64,58 +88,47 @@ export default async function handler(req, res) {
     await connectAsync(db);
 
     const insertSql = `
-      INSERT INTO festival_clients
-        (festival_id, email, contact_person, production_name, number_of_films, last_date, created_at, updated_at)
+      INSERT INTO festival_films
+        (festival_id, film_id, contact_email, contact_name, film_title_display, film_title_original, festival_section, created_at, updated_at)
       VALUES
-        (?, ?, ?, ?, ?, ?, NOW(), NOW())
+        (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
     `;
 
     const insertParams = [
       numericFestivalId,
-      email,
-      contact_person,
-      production_name,
-      numericFilms,
-      normalizedLastDate,
+      filmId,
+      contactEmail,
+      contactName,
+      filmTitleDisplay,
+      filmTitleOriginal,
+      festivalSection,
     ];
 
     const insertResult = await queryAsync(db, insertSql, insertParams);
     const newId = insertResult.insertId;
 
     const selectSql = `
-      SELECT id, festival_id, email, contact_person, production_name, number_of_films, last_date, created_at, updated_at
-      FROM festival_clients
+      SELECT id, festival_id, film_id, contact_email, contact_name, film_title_display, film_title_original, festival_section, created_at, updated_at
+      FROM festival_films
       WHERE id = ? AND festival_id = ?
     `;
 
-    const [client] = await queryAsync(db, selectSql, [newId, numericFestivalId]);
+    const [film] = await queryAsync(db, selectSql, [newId, numericFestivalId]);
 
     await disconnectAsync(db);
 
     return res.status(201).json({
       success: true,
-      client: client
-        ? {
-            id: client.id,
-            festival_id: client.festival_id,
-            email: client.email,
-            contact_person: client.contact_person,
-            production_name: client.production_name,
-            number_of_films: client.number_of_films,
-            last_date: formatDate(client.last_date),
-            created_at: client.created_at,
-            updated_at: client.updated_at,
-          }
-        : null,
+      client: film ? shapeFilm(film) : null,
     });
   } catch (error) {
-    console.error('Failed to create festival client:', error);
+    console.error('Failed to create festival film:', error);
     try {
       await disconnectAsync(db);
     } catch {}
     return res.status(500).json({
       success: false,
-      error: 'Failed to create festival client. Check server logs for details.',
+      error: 'Failed to create festival film. Check server logs for details.',
     });
   }
 }

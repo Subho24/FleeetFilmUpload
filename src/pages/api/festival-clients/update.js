@@ -1,32 +1,32 @@
 import { createConnectionAsync, connectAsync, disconnectAsync, queryAsync } from '../../../lib/db';
 
-function formatDate(value) {
-  if (value instanceof Date) {
-    return value.toISOString().split('T')[0];
-  }
-  return value ?? null;
+const MAX_FILM_ID_LENGTH = 100;
+
+function normalizeString(value) {
+  return typeof value === 'string' ? value.trim() : '';
 }
 
-function normalizeDate(value) {
+function toIsoDateTime(value) {
   if (!value) return null;
   const parsed = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(parsed.getTime())) {
     return null;
   }
-  return parsed.toISOString().split('T')[0];
+  return parsed.toISOString();
 }
 
-function shapeClient(row) {
+function shapeFilm(row) {
   return {
     id: row.id,
     festival_id: row.festival_id,
-    email: row.email,
-    contact_person: row.contact_person,
-    production_name: row.production_name,
-    number_of_films: row.number_of_films,
-    last_date: formatDate(row.last_date),
-    created_at: row.created_at,
-    updated_at: row.updated_at,
+    film_id: row.film_id,
+    contact_email: row.contact_email,
+    contact_name: row.contact_name,
+    film_title_display: row.film_title_display,
+    film_title_original: row.film_title_original,
+    festival_section: row.festival_section,
+    created_at: toIsoDateTime(row.created_at),
+    updated_at: toIsoDateTime(row.updated_at),
   };
 }
 
@@ -39,11 +39,12 @@ export default async function handler(req, res) {
   const {
     id,
     festival_id,
-    email,
-    contact_person,
-    production_name,
-    number_of_films,
-    last_date,
+    film_id,
+    contact_email,
+    contact_name,
+    film_title_display,
+    film_title_original,
+    festival_section,
   } = req.body ?? {};
 
   if (!id || !festival_id) {
@@ -73,41 +74,77 @@ export default async function handler(req, res) {
     params.push(value);
   };
 
-  if (email !== undefined) addUpdate('email = ?', email);
-  if (contact_person !== undefined) addUpdate('contact_person = ?', contact_person);
-  if (production_name !== undefined) addUpdate('production_name = ?', production_name);
-
-  if (number_of_films !== undefined) {
-    const numericFilms = Number(number_of_films);
-    if (!Number.isInteger(numericFilms) || numericFilms < 0) {
+  if (film_id !== undefined) {
+    const filmId = normalizeString(film_id).slice(0, MAX_FILM_ID_LENGTH);
+    if (!filmId) {
       return res.status(400).json({
         success: false,
-        error: 'number_of_films must be a non-negative integer when provided.',
+        error: 'film_id must be a non-empty string when provided.',
       });
     }
-    addUpdate('number_of_films = ?', numericFilms);
+    addUpdate('film_id = ?', filmId);
   }
 
-  if (last_date !== undefined) {
-    if (!last_date) {
-      addUpdate('last_date = ?', null);
-    } else {
-      const normalizedLastDate = normalizeDate(last_date);
-      if (!normalizedLastDate) {
-        return res.status(400).json({
-          success: false,
-          error: 'last_date must be a valid date value (YYYY-MM-DD).',
-        });
-      }
-      addUpdate('last_date = ?', normalizedLastDate);
+  if (contact_email !== undefined) {
+    const contactEmail = normalizeString(contact_email);
+    if (!contactEmail) {
+      return res.status(400).json({
+        success: false,
+        error: 'contact_email must be a non-empty string when provided.',
+      });
     }
+    addUpdate('contact_email = ?', contactEmail);
+  }
+
+  if (contact_name !== undefined) {
+    const contactName = normalizeString(contact_name);
+    if (!contactName) {
+      return res.status(400).json({
+        success: false,
+        error: 'contact_name must be a non-empty string when provided.',
+      });
+    }
+    addUpdate('contact_name = ?', contactName);
+  }
+
+  if (film_title_display !== undefined) {
+    const filmTitleDisplay = normalizeString(film_title_display);
+    if (!filmTitleDisplay) {
+      return res.status(400).json({
+        success: false,
+        error: 'film_title_display must be a non-empty string when provided.',
+      });
+    }
+    addUpdate('film_title_display = ?', filmTitleDisplay);
+  }
+
+  if (film_title_original !== undefined) {
+    const filmTitleOriginal = normalizeString(film_title_original);
+    if (!filmTitleOriginal) {
+      return res.status(400).json({
+        success: false,
+        error: 'film_title_original must be a non-empty string when provided.',
+      });
+    }
+    addUpdate('film_title_original = ?', filmTitleOriginal);
+  }
+
+  if (festival_section !== undefined) {
+    const festivalSection = normalizeString(festival_section);
+    if (!festivalSection) {
+      return res.status(400).json({
+        success: false,
+        error: 'festival_section must be a non-empty string when provided.',
+      });
+    }
+    addUpdate('festival_section = ?', festivalSection);
   }
 
   if (updates.length === 0) {
     return res.status(400).json({
       success: false,
       error:
-        'Provide at least one field to update (email, contact_person, production_name, number_of_films, or last_date).',
+        'Provide at least one field to update (film_id, contact_email, contact_name, film_title_display, film_title_original, or festival_section).',
     });
   }
 
@@ -118,12 +155,12 @@ export default async function handler(req, res) {
   try {
     await connectAsync(db);
 
-    const updateSql = `UPDATE festival_clients SET ${updates.join(', ')} WHERE id = ? AND festival_id = ?`;
+    const updateSql = `UPDATE festival_films SET ${updates.join(', ')} WHERE id = ? AND festival_id = ?`;
     await queryAsync(db, updateSql, [...params, numericId, numericFestivalId]);
 
     const selectSql = `
-      SELECT id, festival_id, email, contact_person, production_name, number_of_films, last_date, created_at, updated_at
-      FROM festival_clients
+      SELECT id, festival_id, film_id, contact_email, contact_name, film_title_display, film_title_original, festival_section, created_at, updated_at
+      FROM festival_films
       WHERE id = ? AND festival_id = ?
     `;
 
@@ -131,21 +168,21 @@ export default async function handler(req, res) {
     await disconnectAsync(db);
 
     if (!client) {
-      return res.status(404).json({ success: false, error: 'Festival client not found.' });
+      return res.status(404).json({ success: false, error: 'Festival film not found.' });
     }
 
     return res.status(200).json({
       success: true,
-      client: shapeClient(client),
+      client: shapeFilm(client),
     });
   } catch (error) {
-    console.error('Failed to update festival client:', error);
+    console.error('Failed to update festival film:', error);
     try {
       await disconnectAsync(db);
     } catch {}
     return res.status(500).json({
       success: false,
-      error: 'Failed to update festival client. Check server logs for details.',
+      error: 'Failed to update festival film. Check server logs for details.',
     });
   }
 }

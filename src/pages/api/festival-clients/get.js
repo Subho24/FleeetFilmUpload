@@ -1,23 +1,26 @@
 import { createConnectionAsync, connectAsync, disconnectAsync, queryAsync } from '../../../lib/db';
 
-function formatDate(value) {
-  if (value instanceof Date) {
-    return value.toISOString().split('T')[0];
+function toIsoDateTime(value) {
+  if (!value) return null;
+  const parsed = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
   }
-  return value ?? null;
+  return parsed.toISOString();
 }
 
-function shapeClient(row) {
+function shapeFilm(row) {
   return {
     id: row.id,
     festival_id: row.festival_id,
-    email: row.email,
-    contact_person: row.contact_person,
-    production_name: row.production_name,
-    number_of_films: row.number_of_films,
-    last_date: formatDate(row.last_date),
-    created_at: row.created_at,
-    updated_at: row.updated_at,
+    film_id: row.film_id,
+    contact_email: row.contact_email,
+    contact_name: row.contact_name,
+    film_title_display: row.film_title_display,
+    film_title_original: row.film_title_original,
+    festival_section: row.festival_section,
+    created_at: toIsoDateTime(row.created_at),
+    updated_at: toIsoDateTime(row.updated_at),
   };
 }
 
@@ -66,8 +69,8 @@ export default async function handler(req, res) {
 
     if (numericClientId) {
       const selectSql = `
-        SELECT id, festival_id, email, contact_person, production_name, number_of_films, last_date, created_at, updated_at
-        FROM festival_clients
+        SELECT id, festival_id, film_id, contact_email, contact_name, film_title_display, film_title_original, festival_section, created_at, updated_at
+        FROM festival_films
         WHERE id = ? AND festival_id = ?
       `;
 
@@ -75,15 +78,15 @@ export default async function handler(req, res) {
       await disconnectAsync(db);
 
       if (!client) {
-        return res.status(404).json({ success: false, error: 'Festival client not found.' });
+        return res.status(404).json({ success: false, error: 'Festival film not found.' });
       }
 
-      return res.status(200).json({ success: true, client: shapeClient(client) });
+      return res.status(200).json({ success: true, client: shapeFilm(client) });
     }
 
     const selectSql = `
-      SELECT id, festival_id, email, contact_person, production_name, number_of_films, last_date, created_at, updated_at
-      FROM festival_clients
+      SELECT id, festival_id, film_id, contact_email, contact_name, film_title_display, film_title_original, festival_section, created_at, updated_at
+      FROM festival_films
       WHERE festival_id = ?
       ORDER BY created_at DESC
     `;
@@ -93,16 +96,16 @@ export default async function handler(req, res) {
 
     return res.status(200).json({
       success: true,
-      clients: clients.map(shapeClient),
+      clients: clients.map(shapeFilm),
     });
   } catch (error) {
-    console.error('Failed to fetch festival clients:', error);
+    console.error('Failed to fetch festival films:', error);
     try {
       await disconnectAsync(db);
     } catch {}
     return res.status(500).json({
       success: false,
-      error: 'Failed to fetch festival clients. Check server logs for details.',
+      error: 'Failed to fetch festival films. Check server logs for details.',
     });
   }
 }

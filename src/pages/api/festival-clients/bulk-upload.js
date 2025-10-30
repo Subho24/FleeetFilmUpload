@@ -1,7 +1,7 @@
 import { createConnectionAsync, connectAsync, disconnectAsync, queryAsync } from '../../../lib/db';
 
 const HISTORY_TABLE_SQL = `
-  CREATE TABLE IF NOT EXISTS festival_client_uploads (
+  CREATE TABLE IF NOT EXISTS festival_film_data_uploads (
     id INT AUTO_INCREMENT PRIMARY KEY,
     festival_id INT UNSIGNED NOT NULL,
     uploader_id INT UNSIGNED NULL,
@@ -13,21 +13,10 @@ const HISTORY_TABLE_SQL = `
   ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
 `;
 const MAX_FILENAME_LENGTH = 255;
+const MAX_FILM_ID_LENGTH = 100;
 
-function formatDate(value) {
-  if (value instanceof Date) {
-    return value.toISOString().split('T')[0];
-  }
-  return value ?? null;
-}
-
-function normalizeDate(value) {
-  if (!value) return null;
-  const parsed = value instanceof Date ? value : new Date(value);
-  if (Number.isNaN(parsed.getTime())) {
-    return null;
-  }
-  return parsed.toISOString().split('T')[0];
+function normalizeString(value) {
+  return typeof value === 'string' ? value.trim() : '';
 }
 
 function toIsoDateTime(value) {
@@ -39,17 +28,18 @@ function toIsoDateTime(value) {
   return parsed.toISOString();
 }
 
-function shapeClient(row) {
+function shapeFilm(row) {
   return {
     id: row.id,
     festival_id: row.festival_id,
-    email: row.email,
-    contact_person: row.contact_person,
-    production_name: row.production_name,
-    number_of_films: row.number_of_films,
-    last_date: formatDate(row.last_date),
-    created_at: row.created_at,
-    updated_at: row.updated_at,
+    film_id: row.film_id,
+    contact_email: row.contact_email,
+    contact_name: row.contact_name,
+    film_title_display: row.film_title_display,
+    film_title_original: row.film_title_original,
+    festival_section: row.festival_section,
+    created_at: toIsoDateTime(row.created_at),
+    updated_at: toIsoDateTime(row.updated_at),
   };
 }
 
@@ -90,7 +80,7 @@ export default async function handler(req, res) {
   if (!Array.isArray(rows) || rows.length === 0) {
     return res.status(400).json({
       success: false,
-      error: 'rows must be a non-empty array of client records.',
+      error: 'rows must be a non-empty array of film records.',
     });
   }
 
@@ -109,35 +99,36 @@ export default async function handler(req, res) {
   for (let index = 0; index < rows.length; index += 1) {
     const row = rows[index] ?? {};
 
-    const email = typeof row.email === 'string' ? row.email.trim() : '';
-    const contactPerson = typeof row.contact_person === 'string' ? row.contact_person.trim() : '';
-    const productionName = typeof row.production_name === 'string' ? row.production_name.trim() : '';
-    const numberOfFilms =
-      row.number_of_films === undefined || row.number_of_films === null || row.number_of_films === ''
-        ? 0
-        : Number(row.number_of_films);
-    const normalizedLastDate = normalizeDate(row.last_date);
+    const filmId = normalizeString(row.film_id).slice(0, MAX_FILM_ID_LENGTH);
+    const contactEmail = normalizeString(row.contact_email);
+    const contactName = normalizeString(row.contact_name);
+    const filmTitleDisplay = normalizeString(row.film_title_display);
+    const filmTitleOriginal = normalizeString(row.film_title_original);
+    const festivalSection = normalizeString(row.festival_section);
 
-    if (!email || !contactPerson || !productionName || !normalizedLastDate) {
+    if (
+      !filmId ||
+      !contactEmail ||
+      !contactName ||
+      !filmTitleDisplay ||
+      !filmTitleOriginal ||
+      !festivalSection
+    ) {
       return res.status(400).json({
         success: false,
-        error: `Row ${index + 1} is missing required information. Each row must include email, contact_person, production_name, and a valid last_date.`,
-      });
-    }
-
-    if (!Number.isInteger(numberOfFilms) || numberOfFilms < 0) {
-      return res.status(400).json({
-        success: false,
-        error: `Row ${index + 1} has an invalid number_of_films value. Must be a non-negative integer.`,
+        error: `Row ${
+          index + 1
+        } is missing required information. Each row must include film_id, contact_email, contact_name, film_title_display, film_title_original, and festival_section.`,
       });
     }
 
     sanitizedRows.push({
-      email,
-      contact_person: contactPerson,
-      production_name: productionName,
-      number_of_films: numberOfFilms,
-      last_date: normalizedLastDate,
+      film_id: filmId,
+      contact_email: contactEmail,
+      contact_name: contactName,
+      film_title_display: filmTitleDisplay,
+      film_title_original: filmTitleOriginal,
+      festival_section: festivalSection,
     });
   }
 
@@ -148,46 +139,47 @@ export default async function handler(req, res) {
     await queryAsync(db, HISTORY_TABLE_SQL);
     await queryAsync(db, 'START TRANSACTION');
 
-    const deleteResult = await queryAsync(db, 'DELETE FROM festival_clients WHERE festival_id = ?', [
+    const deleteResult = await queryAsync(db, 'DELETE FROM festival_films WHERE festival_id = ?', [
       numericFestivalId,
     ]);
 
-    const insertedClients = [];
+    const insertedFilms = [];
 
     for (const row of sanitizedRows) {
       const insertSql = `
-        INSERT INTO festival_clients
-          (festival_id, email, contact_person, production_name, number_of_films, last_date, created_at, updated_at)
+        INSERT INTO festival_films
+          (festival_id, film_id, contact_email, contact_name, film_title_display, film_title_original, festival_section, created_at, updated_at)
         VALUES
-          (?, ?, ?, ?, ?, ?, NOW(), NOW())
+          (?, ?, ?, ?, ?, ?, ?, NOW(), NOW())
       `;
 
       const insertParams = [
         numericFestivalId,
-        row.email,
-        row.contact_person,
-        row.production_name,
-        row.number_of_films,
-        row.last_date,
+        row.film_id,
+        row.contact_email,
+        row.contact_name,
+        row.film_title_display,
+        row.film_title_original,
+        row.festival_section,
       ];
 
       const insertResult = await queryAsync(db, insertSql, insertParams);
       const selectSql = `
-        SELECT id, festival_id, email, contact_person, production_name, number_of_films, last_date, created_at, updated_at
-        FROM festival_clients
+        SELECT id, festival_id, film_id, contact_email, contact_name, film_title_display, film_title_original, festival_section, created_at, updated_at
+        FROM festival_films
         WHERE id = ? AND festival_id = ?
       `;
 
       const [client] = await queryAsync(db, selectSql, [insertResult.insertId, numericFestivalId]);
 
       if (client) {
-        insertedClients.push(shapeClient(client));
+        insertedFilms.push(shapeFilm(client));
       }
     }
 
     let historyEntry = null;
     const historyInsertSql = `
-      INSERT INTO festival_client_uploads
+      INSERT INTO festival_film_data_uploads
         (festival_id, uploader_id, uploader_email, file_name, row_count, created_at)
       VALUES (?, ?, ?, ?, ?, NOW())
     `;
@@ -205,7 +197,7 @@ export default async function handler(req, res) {
         db,
         `
           SELECT id, festival_id, uploader_id, uploader_email, file_name, row_count, created_at
-          FROM festival_client_uploads
+          FROM festival_film_data_uploads
           WHERE id = ?
         `,
         [historyInsertResult.insertId]
@@ -219,19 +211,19 @@ export default async function handler(req, res) {
 
     return res.status(201).json({
       success: true,
-      count: insertedClients.length,
-      clients: insertedClients,
+      count: insertedFilms.length,
+      clients: insertedFilms,
       replaced: deleteResult?.affectedRows ?? 0,
       history_entry: historyEntry,
     });
   } catch (error) {
-    console.error('Failed to bulk insert festival clients:', error);
+    console.error('Failed to bulk insert festival films:', error);
     try {
       await queryAsync(db, 'ROLLBACK');
     } catch {}
     return res.status(500).json({
       success: false,
-      error: 'Failed to import festival clients. Check server logs for details.',
+      error: 'Failed to import festival films. Check server logs for details.',
     });
   } finally {
     try {
